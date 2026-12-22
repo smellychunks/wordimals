@@ -1,4 +1,4 @@
-FROM node:20-alpine AS node_modules
+FROM node:26-alpine AS node_modules
 WORKDIR /app
 COPY package-lock.json package.json ./
 RUN npm ci
@@ -10,7 +10,7 @@ RUN npm run build
 ## Production image: Node server (static site + optional name-based history).
 ## HISTORY_MODE=device keeps history in each browser (nothing stored on the
 ## server); HISTORY_MODE=profile keeps it on the server under /data by name.
-FROM node:20-alpine AS prod
+FROM node:26-alpine AS prod
 ENV NODE_ENV=production \
     PORT=8080 \
     HISTORY_MODE=device \
