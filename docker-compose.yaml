@@ -1,0 +1,37 @@
+version: '3.8'
+services:
+  # Production: the game plus optional server-side history.
+  wordimals:
+    image: wordimals:latest # or your registry path, e.g. ghcr.io/you/wordimals
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: prod
+    ports:
+      - '8080:8080'
+    environment:
+      # device  - history lives in each browser (nothing is stored here)
+      # profile - players type a name; history is kept on the server under
+      #           /data, so it follows them across devices and cleared browsers
+      HISTORY_MODE: ${HISTORY_MODE:-profile}
+    volumes:
+      - wordimals-data:/data
+    restart: unless-stopped
+
+  # Development: hot-reloading dev server (device history only).
+  wordimals-dev:
+    profiles: ['dev']
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: dev
+    ports:
+      - '3000:3000'
+    volumes:
+      - './src:/app/src'
+      - './public:/app/public'
+      - './package-lock.json:/app/package-lock.json'
+      - './package.json:/app/package.json'
+
+volumes:
+  wordimals-data:
