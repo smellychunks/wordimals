@@ -1,5 +1,6 @@
 import { dictionary } from '../constants/fullDictionary'
 import { ANSWERS, STARTERS } from '../constants/middling'
+import { countingDictionary } from '../constants/middlingDictionary'
 import { emptyHistory, recordCompletion } from './history'
 import {
   START_DISTANCE,
@@ -18,6 +19,20 @@ import {
 } from './middling'
 
 describe('dictionary', () => {
+  test('the counting dictionary is a sorted subset without the obscure words', () => {
+    const c = countingDictionary()
+    const full = new Set(dictionary())
+    expect(c.length).toBeGreaterThan(95000)
+    expect(c.length).toBeLessThan(115000)
+    for (let i = 0; i < c.length; i++) {
+      if (!full.has(c[i])) throw new Error(`not in dictionary: ${c[i]}`)
+      if (i > 0 && c[i - 1] >= c[i]) throw new Error(`order at ${c[i]}`)
+    }
+    for (const w of [...ANSWERS, ...STARTERS]) {
+      if (!positionOf(w) && w !== c[0]) throw new Error(`missing ${w}`)
+    }
+  })
+
   test('is large, sorted, unique and lowercase', () => {
     const d = dictionary()
     expect(d.length).toBeGreaterThan(250000)
@@ -35,10 +50,14 @@ describe('dictionary', () => {
   })
 
   test('positions and lookups', () => {
-    const d = dictionary()
+    const d = countingDictionary()
     expect(positionOf(d[0])).toBe(0)
     expect(positionOf(d[12345])).toBe(12345)
-    expect(positionOf('zzzzzz')).toBe(-1)
+    // an uncounted word takes the slot it would sort into
+    const full = new Set(d)
+    const rare = dictionary().find((w) => w > d[500] && !full.has(w)) as string
+    expect(positionOf(rare)).toBe(d.findIndex((w) => w > rare))
+    expect(isDictionaryWord(rare)).toBe(true)
     expect(isDictionaryWord('walked')).toBe(true)
     expect(isDictionaryWord('philosophy')).toBe(true)
     expect(isDictionaryWord('qqqq')).toBe(false)
@@ -77,7 +96,7 @@ describe('word lists', () => {
 
 describe('distance and clues', () => {
   test('distance counts dictionary positions', () => {
-    const d = dictionary()
+    const d = countingDictionary()
     expect(distance(d[100], d[100])).toBe(0)
     expect(distance(d[100], d[101])).toBe(1)
     expect(distance(d[100], d[600])).toBe(500)
@@ -105,6 +124,8 @@ describe('checkGuess', () => {
   })
 
   test('refuses bad guesses', () => {
+    expect(checkGuess('', []).problem).toBe('short')
+    expect(checkGuess('  ', []).problem).toBe('short')
     expect(checkGuess('it', []).problem).toBe('short')
     expect(checkGuess('a'.repeat(16), []).problem).toBe('long')
     expect(checkGuess('ab1', []).problem).toBe('letters')

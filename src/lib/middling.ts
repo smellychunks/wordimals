@@ -1,12 +1,14 @@
 import { dictionary } from '../constants/fullDictionary'
 import { ANSWERS, STARTERS } from '../constants/middling'
+import { countingDictionary } from '../constants/middlingDictionary'
 import { History, weightFor } from './history'
 import { secureRandom } from './random'
 
 // Middling: find a secret word. Two words bracket it alphabetically, and every
 // guess narrows the bracket. Distances are measured in a full dictionary
-// (about 270,000 words), while secret words and starting words come from
-// shorter lists of familiar words.
+// (about 105,000 words: everything but the very obscure), guesses may be any
+// word in the full dictionary (about 270,000), and secret words and starting
+// words come from shorter lists of familiar words.
 
 export const MIDDLING_MAX_GUESSES = 10
 export const MIN_GUESS_LENGTH = 3
@@ -21,9 +23,7 @@ export const START_TOLERANCE = 60
 // that playing "horse" here doesn't count against "horse" in Wordimals.
 export const historyKey = (word: string) => `m:${word.toLowerCase()}`
 
-// Position of a word in the dictionary, or -1.
-export const positionOf = (word: string) => {
-  const words = dictionary()
+const lowerBound = (words: string[], word: string) => {
   let lo = 0
   let hi = words.length
   while (lo < hi) {
@@ -31,10 +31,19 @@ export const positionOf = (word: string) => {
     if (words[mid] < word) lo = mid + 1
     else hi = mid
   }
-  return words[lo] === word ? lo : -1
+  return lo
 }
 
-export const isDictionaryWord = (word: string) => positionOf(word) >= 0
+// Position of a word among the counted words. A valid guess that isn't one of
+// the counted (fairly common) words takes the slot it would sort into.
+export const positionOf = (word: string) =>
+  lowerBound(countingDictionary(), word)
+
+// Guesses may be any word in the full dictionary.
+export const isDictionaryWord = (word: string) => {
+  const words = dictionary()
+  return words[lowerBound(words, word)] === word
+}
 
 // How many dictionary words apart two words are (adjacent words are 1 apart).
 export const distance = (a: string, b: string) =>
@@ -63,6 +72,7 @@ export const checkGuess = (
   guessed: string[]
 ): { word: string; problem?: GuessProblem } => {
   const word = raw.trim().toLowerCase()
+  if (word.length === 0) return { word, problem: 'short' }
   if (!/^[a-z]+$/.test(word)) return { word, problem: 'letters' }
   if (word.length < MIN_GUESS_LENGTH) return { word, problem: 'short' }
   if (word.length > MAX_GUESS_LENGTH) return { word, problem: 'long' }
@@ -108,7 +118,7 @@ let eligible: string[] | null = null
 // START_DISTANCE away. Words near either end of the alphabet don't.
 export const eligibleAnswers = () => {
   if (eligible) return eligible
-  const size = dictionary().length
+  const size = countingDictionary().length
   eligible = ANSWERS.filter((w) => {
     const p = positionOf(w)
     if (p < START_DISTANCE || p >= size - START_DISTANCE) return false

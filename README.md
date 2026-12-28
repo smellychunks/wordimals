@@ -84,7 +84,7 @@ HISTORY_MODE=device docker compose up -d   # history kept per browser instead
 
 Pick it from the title menu or Settings > Game. A secret everyday word sits alphabetically between two bars. Each bar shows the closest known word on its side and how many dictionary words lie between it and the secret; the bars fill and turn from red to green as you close in. Both start about 10,000 words away. Ten guesses, typed on the on-screen keyboard, and a new random puzzle each round. When a round ends you can list every guess with its bar and distance.
 
-Distances and guesses use a full dictionary of about 272,000 words (`src/constants/fullDictionary.ts`): the MIT-licensed `word-list` and `an-array-of-english-words` packages plus `profane-words`, so rude words are valid guesses. They are never answers, and racial and ethnic slurs are left out. Answers (about 1,400 everyday base-form words) and starting words (about 5,000) come from SCOWL via the `wordlist-english` package (see `src/constants/middling.ts`).
+Guesses are checked against a full dictionary of about 272,000 words (`src/constants/fullDictionary.ts`): the MIT-licensed `word-list` and `an-array-of-english-words` packages plus `profane-words`, so rude words are valid guesses. They are never answers, and racial and ethnic slurs are left out. Distances are counted in a trimmed list of about 105,000 words (`src/constants/middlingDictionary.ts`, SCOWL levels 10-70, so the very obscure words don't count); a valid guess outside that list is counted at the slot where it sorts. Answers (about 1,400 everyday base-form words) and starting words (about 5,000) come from SCOWL via the `wordlist-english` package (see `src/constants/middling.ts`).
 
 ## Hexicon (third game)
 

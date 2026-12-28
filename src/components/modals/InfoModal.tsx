@@ -42,10 +42,10 @@ export const InfoModal = ({
           English word to guess; you get 10 tries.
         </p>
         <p className="mt-3 text-sm text-gray-500 dark:text-gray-300">
-          Each bar shows the closest word so far on that side and how many
-          dictionary words (about 270,000 in all) lie between it and the secret.
-          The bars fill and turn from red to green as you close in. Both start
-          about 10,000 words away.
+          Each bar shows the closest word so far on that side and how many words
+          (from a list of about 105,000, without the very obscure ones) lie
+          between it and the secret. The bars fill and turn from red to green as
+          you close in. Both start about 10,000 words away.
         </p>
         <p className="mt-3 text-sm text-gray-500 dark:text-gray-300">
           Tip: the numbers tell you how close each bound is, so use them to
