@@ -9,4 +9,4 @@ const FRONT_CODED =
 
 let cache: string[] | null = null
 export const hexCommon = (): string[] =>
-  cache || (cache = decodeFrontCoded(FRONT_CODED))
+  cache || (cache = decodeFrontCoded(FRONT_CODED).all)

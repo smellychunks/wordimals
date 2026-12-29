@@ -1,4 +1,4 @@
-import { dictionary } from '../constants/fullDictionary'
+import { coreDictionary } from '../constants/fullDictionary'
 import { hexCommon } from '../constants/hexicon'
 import { STARTERS } from '../constants/middling'
 import { History, weightFor } from './history'
@@ -73,7 +73,7 @@ export const totalPoints = (p: Puzzle, words = commonWords(p)) => {
 export type GuessProblem = 'short' | 'letters' | 'center' | 'unknown' | 'repeat'
 
 const isDictionaryWord = (word: string) => {
-  const words = dictionary()
+  const words = coreDictionary()
   let lo = 0
   let hi = words.length
   while (lo < hi) {

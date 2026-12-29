@@ -241,7 +241,7 @@ describe('Middling', () => {
     localStorage.setItem(
       'middlingState',
       JSON.stringify({
-        v: 2,
+        v: 3,
         puzzle: { answer: ANSWER, lower: 'apple', upper: 'zebra' },
         guesses,
       })
@@ -407,7 +407,7 @@ describe('Middling', () => {
     )
     renderApp()
     expect(screen.getByTestId('bar-lower')).not.toHaveTextContent('zzzzz')
-    expect(JSON.parse(localStorage.getItem('middlingState')!).v).toBe(2)
+    expect(JSON.parse(localStorage.getItem('middlingState')!).v).toBe(3)
   })
 
   test('the Wordimals round is untouched while Middling is open', () => {

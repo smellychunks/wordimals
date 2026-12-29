@@ -27,6 +27,13 @@
   --present-cell-bg-color: theme('colors.cyan.400');
 }
 
+/* The visible height. Measured by the browser, not by script: a script can
+   read 0 while an installed app is still opening, which hides everything. */
+.app-height {
+  height: 100vh;
+  height: 100dvh;
+}
+
 @media (max-height: 650px) {
   :root {
     --cell-max: 3rem;

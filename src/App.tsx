@@ -2,7 +2,6 @@ import './App.css'
 
 import { default as GraphemeSplitter } from 'grapheme-splitter'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import Div100vh from 'react-div-100vh'
 
 import { PlayAgainButton } from './components/PlayAgainButton'
 import { AlertContainer } from './components/alerts/AlertContainer'
@@ -95,7 +94,12 @@ import {
 // Resume the saved round if there is one, otherwise start a fresh one.
 const loadInitialGame = () => {
   const saved = loadGameStateFromLocalStorage()
-  if (saved && isValidSolution(saved.solution, !!saved.classic)) {
+  if (
+    saved &&
+    typeof saved.solution === 'string' &&
+    Array.isArray(saved.guesses) &&
+    isValidSolution(saved.solution, !!saved.classic)
+  ) {
     return {
       solution: saved.solution,
       guesses: saved.guesses,
@@ -649,7 +653,7 @@ function App() {
   }
 
   return (
-    <Div100vh>
+    <div className="app-height">
       <div className="flex h-full flex-col">
         <Navbar
           game={game}
@@ -842,7 +846,7 @@ function App() {
           <AlertContainer />
         </div>
       </div>
-    </Div100vh>
+    </div>
   )
 }
 

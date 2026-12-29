@@ -193,6 +193,9 @@ test('large text assets are gzipped when the client accepts it', async () => {
     const res = await fetch(`${base}/app.js`)
     assert.strictEqual(res.headers.get('content-encoding'), 'gzip')
     assert.strictEqual(await res.text(), js)
+    const gone = await fetch(`${base}/static/js/main.old.js`)
+    assert.strictEqual(gone.status, 404)
+    assert.strictEqual((await fetch(`${base}/some/page`)).status, 200)
     const small = await fetch(`${base}/`)
     assert.strictEqual(small.headers.get('content-encoding'), null)
     const plain = await fetch(`${base}/app.js`, {

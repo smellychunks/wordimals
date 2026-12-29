@@ -43,9 +43,9 @@ export const InfoModal = ({
         </p>
         <p className="mt-3 text-sm text-gray-500 dark:text-gray-300">
           Each bar shows the closest word so far on that side and how many words
-          (from a list of about 105,000, without the very obscure ones) lie
-          between it and the secret. The bars fill and turn from red to green as
-          you close in. Both start about 10,000 words away.
+          (out of about 437,000) lie between it and the secret. The bars fill
+          and turn from red to green as you close in. Both start about 10,000
+          words away.
         </p>
         <p className="mt-3 text-sm text-gray-500 dark:text-gray-300">
           Tip: the numbers tell you how close each bound is, so use them to

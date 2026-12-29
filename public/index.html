@@ -23,6 +23,58 @@
       Learn how to configure a non-root public URL by running `npm run build`.
     -->
     <title>%REACT_APP_GAME_NAME%</title>
+    <style>
+      html { background: #fff; color: #0f172a; }
+      html.dark { background: #0f172a; color: #fff; }
+      #boot { position: fixed; inset: 0; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 16px;
+        font: 600 20px system-ui, sans-serif; text-align: center; }
+      #boot img { width: 72px; height: 72px; border-radius: 16px; }
+      #boot p { margin: 0; font-size: 14px; font-weight: 400; min-height: 20px; }
+      #boot button { font: 600 14px system-ui, sans-serif; color: #fff;
+        background: #4f46e5; border: 0; border-radius: 999px; padding: 10px 20px; }
+      #boot button[hidden] { display: none; }
+    </style>
+    <script>
+      // Runs before the app: right colors at once, and a way out if the app
+      // fails to load. The app replaces #boot when it draws.
+      ;(function () {
+        try {
+          var mode = localStorage.getItem('themeMode') || 'system'
+          if (mode === 'dark' || (mode !== 'light' &&
+            matchMedia('(prefers-color-scheme: dark)').matches))
+            document.documentElement.classList.add('dark')
+        } catch (e) {}
+        var waiting = function () { return document.getElementById('boot') }
+        var say = function (text) {
+          if (!waiting()) return
+          document.getElementById('boot-text').textContent = text
+          document.getElementById('boot-reload').hidden = false
+        }
+        window.addEventListener('error', function (e) {
+          if (!document.body || !waiting()) return
+          var script = e.target && e.target.tagName === 'SCRIPT'
+          if (!script && !e.message) return
+          // Often an update landed between loading the page and its script:
+          // one automatic retry picks up the new version.
+          try {
+            if (Date.now() - (+sessionStorage.getItem('bootRetry') || 0) > 30000) {
+              sessionStorage.setItem('bootRetry', String(Date.now()))
+              return location.reload()
+            }
+          } catch (err) {}
+          say("The game couldn't load.")
+        }, true)
+        setTimeout(function () { say('Still loading. Is the server reachable?') }, 8000)
+        // coming back to a page the phone had emptied to save memory
+        var revive = function () {
+          var root = document.getElementById('root')
+          if (!document.hidden && root && !root.firstChild) location.reload()
+        }
+        document.addEventListener('visibilitychange', revive)
+        window.addEventListener('pageshow', revive)
+      })()
+    </script>
 
     <% if (process.env.NODE_ENV === 'production' && process.env.REACT_APP_GOOGLE_MEASUREMENT_ID != null) { %>
       <!-- Global site tag (gtag.js) - Google Analytics -->
@@ -42,7 +94,14 @@
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot">
+        <img src="%PUBLIC_URL%/logo192.png" alt="" />
+        <span>%REACT_APP_GAME_NAME%</span>
+        <p id="boot-text"></p>
+        <button id="boot-reload" type="button" onclick="location.reload()" hidden>Reload</button>
+      </div>
+    </div>
     <!--
       This HTML file is a template.
       If you open it directly in the browser, you will see an empty page.

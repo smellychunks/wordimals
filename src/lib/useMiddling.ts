@@ -12,7 +12,7 @@ import {
 
 const KEY = 'middlingState'
 // bump when puzzles from an older design must be discarded
-const VERSION = 2
+const VERSION = 3
 
 type Saved = { puzzle: Puzzle; guesses: string[] }
 

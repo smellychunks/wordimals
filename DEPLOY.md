@@ -87,6 +87,9 @@ Click **Install**. When the app shows **Running**, open
 - **Name history doesn't persist**: confirm `HISTORY_MODE=profile` and that
   `/data` is a host-path mount, not ephemeral storage.
 - **Health**: `http://IP:30080/api/config` returns JSON when the server is up.
+- **Installed app opens black/blank**: the phone couldn't reach the server.
+  Over HTTPS the app keeps a copy on the device and opens anyway; browsers
+  don't allow that over plain `http://IP:port`.
 - **Reverse proxy / HTTPS**: put it behind your usual proxy; the app is plain
   HTTP on 8080 and needs no special headers.
 

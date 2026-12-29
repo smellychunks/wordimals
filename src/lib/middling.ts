@@ -1,14 +1,17 @@
 import { dictionary } from '../constants/fullDictionary'
 import { ANSWERS, STARTERS } from '../constants/middling'
-import { countingDictionary } from '../constants/middlingDictionary'
 import { History, weightFor } from './history'
 import { secureRandom } from './random'
 
 // Middling: find a secret word. Two words bracket it alphabetically, and every
-// guess narrows the bracket. Distances are measured in a full dictionary
-// (about 105,000 words: everything but the very obscure), guesses may be any
-// word in the full dictionary (about 270,000), and secret words and starting
-// words come from shorter lists of familiar words.
+// guess narrows the bracket. Guesses and distances use the full dictionary
+// (about 437,000 words); secret words and starting words come from shorter
+// lists of familiar words.
+//
+// Words are spread very unevenly over the alphabet ("un" alone starts 20,000),
+// so bisecting by letters can go badly wrong. Puzzles are therefore picked with
+// a histogram of the dictionary by first two letters: the secret sits in or
+// near the middle bin between the starting words, and never in a huge bin.
 
 export const MIDDLING_MAX_GUESSES = 10
 export const MIN_GUESS_LENGTH = 3
@@ -17,7 +20,15 @@ export const MAX_GUESS_LENGTH = 15
 // The starting words are about this many dictionary words from the secret.
 export const START_DISTANCE = 10000
 // ...give or take this many (the starting words come from a shorter list).
-export const START_TOLERANCE = 60
+export const START_TOLERANCE = 200
+// A two-letter bin counts as a step between words once it holds this many;
+// rarer ones ("aa", "sg") are not something a player would think of.
+export const MIN_BIN = 87
+// No secrets from a bin bigger than half the starting window.
+export const MAX_ANSWER_BIN = START_DISTANCE
+// How far from the middle bin a secret may be, as a share of the bins between
+// the starting words (always at least one bin).
+export const CENTER_SHARE = 0.15
 
 // Middling words are stored in the shared word history under this prefix so
 // that playing "horse" here doesn't count against "horse" in Wordimals.
@@ -34,10 +45,8 @@ const lowerBound = (words: string[], word: string) => {
   return lo
 }
 
-// Position of a word among the counted words. A valid guess that isn't one of
-// the counted (fairly common) words takes the slot it would sort into.
-export const positionOf = (word: string) =>
-  lowerBound(countingDictionary(), word)
+// Position of a word in the dictionary.
+export const positionOf = (word: string) => lowerBound(dictionary(), word)
 
 // Guesses may be any word in the full dictionary.
 export const isDictionaryWord = (word: string) => {
@@ -99,6 +108,39 @@ export const currentBounds = (puzzle: Puzzle, guesses: string[]) => {
   return { lower, upper }
 }
 
+let histogram: Map<string, number> | null = null
+let bins: string[] = []
+
+// Dictionary words per first two letters.
+export const binCounts = () => {
+  if (histogram) return histogram
+  const abc = 'abcdefghijklmnopqrstuvwxyz'.split('')
+  const prefixes: string[] = []
+  abc.forEach((a) => abc.forEach((b) => prefixes.push(a + b)))
+  const starts = prefixes.map(positionOf)
+  const counts = new Map<string, number>()
+  prefixes.forEach((p, i) => {
+    const end = i + 1 < starts.length ? starts[i + 1] : dictionary().length
+    if (end > starts[i]) counts.set(p, end - starts[i])
+  })
+  bins = prefixes.filter((p) => (counts.get(p) || 0) >= MIN_BIN)
+  histogram = counts
+  return counts
+}
+
+const binOf = (word: string) => {
+  binCounts()
+  return lowerBound(bins, word.slice(0, 2))
+}
+
+// Is the answer in or near the middle bin between the two starting words?
+export const isCentered = ({ answer, lower, upper }: Puzzle) => {
+  const lo = binOf(lower)
+  const hi = binOf(upper)
+  const off = Math.abs(binOf(answer) - (lo + hi) / 2)
+  return off <= Math.max(1, CENTER_SHARE * (hi - lo + 1))
+}
+
 let starterPositions: number[] | null = null
 const starters = () =>
   starterPositions || (starterPositions = STARTERS.map(positionOf))
@@ -112,35 +154,33 @@ const startersNear = (target: number) => {
   return found
 }
 
+// Every pair of starting words that suits this answer.
+const puzzlesFor = (answer: string): Puzzle[] => {
+  if ((binCounts().get(answer.slice(0, 2)) || 0) > MAX_ANSWER_BIN) return []
+  const p = positionOf(answer)
+  const uppers = startersNear(p + START_DISTANCE)
+  const out: Puzzle[] = []
+  startersNear(p - START_DISTANCE).forEach((lower) =>
+    uppers.forEach((upper) => {
+      const puzzle = { answer, lower, upper }
+      if (isCentered(puzzle)) out.push(puzzle)
+    })
+  )
+  return out
+}
+
 let eligible: string[] | null = null
 
-// Answers that have a familiar starting word on both sides, about
-// START_DISTANCE away. Words near either end of the alphabet don't.
-export const eligibleAnswers = () => {
-  if (eligible) return eligible
-  const size = countingDictionary().length
-  eligible = ANSWERS.filter((w) => {
-    const p = positionOf(w)
-    if (p < START_DISTANCE || p >= size - START_DISTANCE) return false
-    return (
-      startersNear(p - START_DISTANCE).length > 0 &&
-      startersNear(p + START_DISTANCE).length > 0
-    )
-  })
-  return eligible
-}
+// Answers with at least one suitable pair of starting words. Words near either
+// end of the alphabet have none.
+export const eligibleAnswers = () =>
+  eligible || (eligible = ANSWERS.filter((w) => puzzlesFor(w).length > 0))
 
 const choose = <T>(items: T[], random: () => number) =>
-  items[Math.floor(random() * items.length)]
+  items[Math.floor(random() * items.length)] || items[0]
 
-export const makePuzzle = (answer: string, random = secureRandom): Puzzle => {
-  const p = positionOf(answer)
-  return {
-    answer,
-    lower: choose(startersNear(p - START_DISTANCE), random),
-    upper: choose(startersNear(p + START_DISTANCE), random),
-  }
-}
+export const makePuzzle = (answer: string, random = secureRandom): Puzzle =>
+  choose(puzzlesFor(answer), random)
 
 export const pickPuzzle = ({
   history,

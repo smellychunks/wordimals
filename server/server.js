@@ -218,6 +218,12 @@ const createApp = ({
       return res.end()
     }
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      // A missing script (e.g. from before an update) must fail as missing:
+      // sent as the page instead, it would leave the app blank.
+      if (path.extname(file) || rel.startsWith('/static/')) {
+        res.writeHead(404, { 'Cache-Control': 'no-store' })
+        return res.end('not found')
+      }
       file = path.join(staticDir, 'index.html') // single-page app fallback
     }
     fs.readFile(file, (err, raw) => {
