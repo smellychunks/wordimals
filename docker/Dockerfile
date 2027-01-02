@@ -28,7 +28,7 @@ HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/api/
 CMD ["node", "server/server.js"]
 
 ## Static-only image: plain nginx, device history only (the original setup)
-FROM nginx:1.25.2-alpine AS prod-nginx
+FROM nginx:1.31.0-alpine AS prod-nginx
 COPY docker/etc/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY docker/etc/nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=prod_builder /app/build /usr/share/nginx/html
