@@ -38,6 +38,20 @@ Development with live reload: `docker compose up` (port 3000).
 
 The share button needs HTTPS to copy results to the clipboard.
 
+## How it opens on a phone
+
+- The page is saved on the phone and opens from there; a newer version is
+  fetched in the background and shows on the **next** launch. Over HTTPS the
+  service worker (`public/sw.js`) does this and the app also works offline.
+  Over plain HTTP the browser's own cache does it (`Cache-Control` in
+  `server/server.js`), which the phone may clear at any time.
+- iPhones show `public/splash/` while the app opens. To change the logo or add
+  a screen size, run `scripts/make_splash.py`. iPhones read these when the icon
+  is added to the Home Screen.
+- The top bar must stay sticky, full width and a solid color, or iOS 26 and
+  later blur the top of the installed app
+  ([details](https://github.com/rexdotsh/ios-pwa-top-blur)).
+
 ## Changing the words
 
 - **Answers:** edit `src/constants/animals.ts`. Add words to the one list in any

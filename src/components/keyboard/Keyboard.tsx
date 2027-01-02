@@ -1,7 +1,6 @@
-import { useEffect } from 'react'
-
 import { DELETE_TEXT, ENTER_TEXT } from '../../constants/strings'
 import { getStatuses } from '../../lib/statuses'
+import { useKeys } from '../../lib/useKeys'
 import { localeAwareUpperCase } from '../../lib/words'
 import { Key } from './Key'
 
@@ -34,36 +33,11 @@ export const Keyboard = ({
     }
   }
 
-  useEffect(() => {
-    const listener = (e: KeyboardEvent) => {
-      // typing in a text box (the name field) is not guessing
-      const t = e.target as HTMLElement | null
-      if (
-        t &&
-        (t.tagName === 'INPUT' ||
-          t.tagName === 'TEXTAREA' ||
-          t.tagName === 'SELECT' ||
-          t.isContentEditable)
-      ) {
-        return
-      }
-      if (e.code === 'Enter') {
-        onEnter()
-      } else if (e.code === 'Backspace') {
-        onDelete()
-      } else {
-        const key = localeAwareUpperCase(e.key)
-        // TODO: check this test if the range works with non-english letters
-        if (key.length === 1 && key >= 'A' && key <= 'Z') {
-          onChar(key)
-        }
-      }
-    }
-    window.addEventListener('keyup', listener)
-    return () => {
-      window.removeEventListener('keyup', listener)
-    }
-  }, [onEnter, onDelete, onChar])
+  useKeys({
+    onLetter: (letter) => onChar(localeAwareUpperCase(letter)),
+    onDelete,
+    onEnter,
+  })
 
   return (
     <div>

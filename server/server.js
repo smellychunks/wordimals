@@ -28,9 +28,10 @@ const MIME = {
 }
 
 const COMPRESSIBLE = new Set(['.js', '.css', '.html', '.json', '.svg', '.map'])
-const gzipCache = new Map()
-const MAX_BODY = 64 * 1024
-const MAX_WORDS = 2000
+// Room for every word of every game (about 7,000), so a long history is never
+// cut short or refused.
+const MAX_BODY = 512 * 1024
+const MAX_WORDS = 12000
 const MAX_COUNT = 1000
 const MAX_PROFILES = 10000
 const GUESSES_FOR_MODE = { animals: 6, classic: 6, middling: 10, hexicon: 10 }
@@ -40,10 +41,12 @@ const RATE_LIMIT = 120 // requests per minute per client
 const cleanCounts = (raw) => {
   const out = {}
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  let size = 0
   for (const [word, n] of Object.entries(raw)) {
-    if (Object.keys(out).length >= MAX_WORDS) break
+    if (size >= MAX_WORDS) break
     if (/^([mh]:)?\p{L}{2,12}$/u.test(word) && Number.isFinite(n) && n > 0) {
       out[word.toLowerCase()] = Math.min(Math.floor(n), MAX_COUNT)
+      size++
     }
   }
   return out
@@ -98,12 +101,38 @@ const createApp = ({
         '.json'
     )
 
+  // Only a missing file means "new player". Any other read error is passed on,
+  // so a passing disk problem can't make us overwrite someone's history.
   const readProfile = (file) => {
+    let text
     try {
-      return JSON.parse(fs.readFileSync(file, 'utf8'))
+      text = fs.readFileSync(file, 'utf8')
     } catch (e) {
+      if (e.code === 'ENOENT') return null
+      throw e
+    }
+    try {
+      return JSON.parse(text)
+    } catch (e) {
+      // damaged: keep it for repair by hand and start again from the device
+      fs.renameSync(file, `${file}.damaged-${Date.now()}`)
+      console.error(`Damaged profile set aside: ${path.basename(file)}`)
       return null
     }
+  }
+
+  // Flushed to disk before the rename, so a power cut leaves either the old
+  // file or the new one, never an empty one.
+  const writeProfile = (file, record) => {
+    const tmp = `${file}.${process.pid}.tmp`
+    const fd = fs.openSync(tmp, 'w')
+    try {
+      fs.writeFileSync(fd, JSON.stringify(record))
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+    fs.renameSync(tmp, file)
   }
 
   // Merge by taking the larger count per word, then write atomically.
@@ -126,9 +155,7 @@ const createApp = ({
       stats: mergeStats(existing && existing.stats, stats),
       updated: new Date().toISOString(),
     }
-    const tmp = `${file}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(record))
-    fs.renameSync(tmp, file)
+    writeProfile(file, record)
     return { name: record.name, counts: merged, stats: record.stats }
   }
 
@@ -149,7 +176,8 @@ const createApp = ({
     res.writeHead(status, {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
-      Connection: 'close',
+      // after an error the request body may be unread, so don't reuse the line
+      ...(status >= 400 ? { Connection: 'close' } : {}),
     })
     res.end(JSON.stringify(body))
   }
@@ -194,73 +222,134 @@ const createApp = ({
           sync(body.name, cleanCounts(body.counts), body.stats)
         )
       } catch (e) {
-        return json(res, e.status || 500, { error: e.message })
+        if (!e.status) console.error('Sync failed:', e.message)
+        return json(res, e.status || 500, {
+          error: e.status ? e.message : 'server error',
+        })
       }
     }
     return json(res, 404, { error: 'not found' })
   }
 
+  // Each file is read and compressed once: the build never changes while the
+  // server runs. Only files that exist get here, so this can't grow without end.
+  const files = new Map()
+  const loadFile = (file) => {
+    let entry = files.get(file)
+    if (!entry) {
+      const data = fs.readFileSync(file)
+      entry = {
+        data,
+        gzip:
+          COMPRESSIBLE.has(path.extname(file)) && data.length > 1024
+            ? zlib.gzipSync(data)
+            : null,
+        // weak: the gzipped and plain forms share it
+        etag: `W/"${crypto
+          .createHash('sha256')
+          .update(data)
+          .digest('base64url')
+          .slice(0, 27)}"`,
+      }
+      files.set(file, entry)
+    }
+    return entry
+  }
+
+  const root = path.resolve(staticDir)
+
+  const cacheControl = (file) => {
+    // hashed build files never change
+    if (file.startsWith(path.join(root, 'static') + path.sep)) {
+      return 'public, max-age=31536000, immutable'
+    }
+    // The page opens from the phone's own copy at once and is refreshed in the
+    // background, so a launch never waits for the server. Unlike the service
+    // worker this also works over plain HTTP. An update shows on the next
+    // launch.
+    if (path.basename(file) === 'index.html') {
+      return 'max-age=0, stale-while-revalidate=2592000'
+    }
+    return 'no-cache'
+  }
+
+  const isFile = (file) => {
+    try {
+      return fs.statSync(file).isFile()
+    } catch (e) {
+      return false
+    }
+  }
+
+  const fail = (res, status, text) => {
+    res.writeHead(status, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+    })
+    res.end(text)
+  }
+
   const serveStatic = (req, res, pathname) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405)
-      return res.end()
+      return fail(res, 405, 'method not allowed')
     }
-    let rel
-    try {
-      rel = decodeURIComponent(pathname)
-    } catch (e) {
-      res.writeHead(400)
-      return res.end()
+    const rel = decodeURIComponent(pathname) // throws on bad input: 400 below
+    let file = path.join(root, path.normalize(rel))
+    if (file !== root && !file.startsWith(root + path.sep)) {
+      return fail(res, 403, 'forbidden')
     }
-    let file = path.join(staticDir, path.normalize(rel))
-    if (!file.startsWith(path.resolve(staticDir))) {
-      res.writeHead(403)
-      return res.end()
-    }
-    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    if (rel.includes('\0') || !isFile(file)) {
       // A missing script (e.g. from before an update) must fail as missing:
       // sent as the page instead, it would leave the app blank.
       if (path.extname(file) || rel.startsWith('/static/')) {
-        res.writeHead(404, { 'Cache-Control': 'no-store' })
-        return res.end('not found')
+        return fail(res, 404, 'not found')
       }
-      file = path.join(staticDir, 'index.html') // single-page app fallback
+      file = path.join(root, 'index.html') // single-page app fallback
+      if (!isFile(file)) return fail(res, 404, 'not found')
     }
-    fs.readFile(file, (err, raw) => {
-      let data = raw
-      if (err) {
-        res.writeHead(404)
-        return res.end('not found')
-      }
-      const ext = path.extname(file)
-      // compress text assets (the Middling dictionary is over 1 MB of JS)
-      const gzip =
-        COMPRESSIBLE.has(ext) &&
-        data.length > 1024 &&
-        /\bgzip\b/.test(req.headers['accept-encoding'] || '')
-      if (gzip) {
-        // the build never changes while the server runs, so compress once
-        if (!gzipCache.has(file)) gzipCache.set(file, zlib.gzipSync(data))
-        data = gzipCache.get(file)
-      }
-      res.writeHead(200, {
-        'Content-Type': MIME[ext] || 'application/octet-stream',
-        ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
-        Vary: 'Accept-Encoding',
-        // hashed build assets never change; everything else must revalidate
-        'Cache-Control': file.includes(`${path.sep}static${path.sep}`)
-          ? 'public, max-age=31536000, immutable'
-          : 'no-cache',
-        'X-Content-Type-Options': 'nosniff',
-      })
-      res.end(req.method === 'HEAD' ? undefined : data)
+    const { data, gzip, etag } = loadFile(file)
+    const headers = {
+      'Cache-Control': cacheControl(file),
+      ETag: etag,
+      Vary: 'Accept-Encoding',
+      'X-Content-Type-Options': 'nosniff',
+    }
+    const known = String(req.headers['if-none-match'] || '')
+    if (known.split(',').some((t) => t.trim() === etag)) {
+      res.writeHead(304, headers)
+      return res.end()
+    }
+    const useGzip =
+      gzip && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))
+    const body = useGzip ? gzip : data
+    res.writeHead(200, {
+      ...headers,
+      'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+      'Content-Length': body.length,
+      ...(useGzip ? { 'Content-Encoding': 'gzip' } : {}),
     })
+    res.end(req.method === 'HEAD' ? undefined : body)
   }
 
   return http.createServer((req, res) => {
-    const pathname = new URL(req.url, 'http://x').pathname
-    if (pathname.startsWith('/api/')) return api(req, res, pathname)
-    return serveStatic(req, res, pathname)
+    // One bad request must never take the server down.
+    try {
+      const pathname = new URL(req.url, 'http://x').pathname
+      if (pathname.startsWith('/api/')) {
+        api(req, res, pathname).catch((e) => {
+          console.error('Request failed:', e.message)
+          if (!res.headersSent) fail(res, 500, 'server error')
+        })
+        return
+      }
+      serveStatic(req, res, pathname)
+    } catch (e) {
+      const bad = e instanceof URIError || e.code === 'ERR_INVALID_URL'
+      if (!bad) console.error('Request failed:', e.message)
+      if (!res.headersSent) {
+        fail(res, bad ? 400 : 500, bad ? 'bad request' : 'server error')
+      } else res.destroy()
+    }
   })
 }
 
@@ -273,9 +362,19 @@ if (require.main === module) {
     console.error(`HISTORY_MODE must be "device" or "profile", got "${mode}"`)
     process.exit(1)
   }
-  createApp({
+  const server = createApp({
     historyMode: mode,
     dataDir: process.env.DATA_DIR || '/data',
     staticDir: process.env.STATIC_DIR || path.join(__dirname, '..', 'build'),
   }).listen(port, () => console.log(`Wordimals on :${port} (history: ${mode})`))
+
+  // Stop at once when the container is stopped. Without this Node ignores the
+  // signal as the container's first process, and Docker waits, then kills it.
+  const stop = () => {
+    server.close(() => process.exit(0))
+    server.closeIdleConnections()
+    setTimeout(() => process.exit(0), 3000).unref()
+  }
+  process.on('SIGTERM', stop)
+  process.on('SIGINT', stop)
 }

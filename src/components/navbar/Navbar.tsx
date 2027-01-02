@@ -5,7 +5,7 @@ import {
   InformationCircleIcon,
 } from '@heroicons/react/outline'
 import classnames from 'classnames'
-import { useEffect, useRef, useState } from 'react'
+import { ComponentType, useEffect, useRef, useState } from 'react'
 
 import { GAMES, Game, gameTitle } from '../../lib/games'
 
@@ -16,6 +16,26 @@ type Props = {
   setIsStatsModalOpen: (value: boolean) => void
   setIsSettingsModalOpen: (value: boolean) => void
 }
+
+// A real button with a finger-sized target around the small icon.
+const IconButton = ({
+  label,
+  icon: Icon,
+  onClick,
+}: {
+  label: string
+  icon: ComponentType<{ className?: string }>
+  onClick: () => void
+}) => (
+  <button
+    type="button"
+    aria-label={label}
+    onClick={onClick}
+    className="flex h-10 w-10 items-center justify-center rounded-full active:bg-slate-200 dark:active:bg-slate-700"
+  >
+    <Icon className="h-6 w-6 dark:stroke-white" />
+  </button>
+)
 
 export const Navbar = ({
   game,
@@ -36,14 +56,16 @@ export const Navbar = ({
     return () => document.removeEventListener('pointerdown', close)
   }, [isMenuOpen])
 
+  // Since iOS 26 an installed app gets a blurred shadow across its top, unless
+  // a fixed or sticky bar sits there that is full width and a solid color. So
+  // keep this bar sticky, edge to edge and opaque.
   return (
-    <div>
-      <div className="flex items-center justify-between px-3 py-2 short:h-auto">
-        <div className="flex w-16 items-center justify-start">
-          <InformationCircleIcon
-            role="button"
-            aria-label="How to play"
-            className="h-6 w-6 cursor-pointer dark:stroke-white"
+    <header className="safe-top sticky top-0 z-10 shrink-0 bg-white dark:bg-slate-900">
+      <div className="flex items-center justify-between px-1 py-1">
+        <div className="flex w-20 items-center justify-start">
+          <IconButton
+            label="How to play"
+            icon={InformationCircleIcon}
             onClick={() => setIsInfoModalOpen(true)}
           />
         </div>
@@ -91,22 +113,20 @@ export const Navbar = ({
             </ul>
           )}
         </div>
-        <div className="flex w-16 items-center justify-end">
-          <ChartBarIcon
-            role="button"
-            aria-label="Statistics"
-            className="mr-3 h-6 w-6 cursor-pointer dark:stroke-white"
+        <div className="flex w-20 items-center justify-end">
+          <IconButton
+            label="Statistics"
+            icon={ChartBarIcon}
             onClick={() => setIsStatsModalOpen(true)}
           />
-          <CogIcon
-            role="button"
-            aria-label="Settings"
-            className="h-6 w-6 cursor-pointer dark:stroke-white"
+          <IconButton
+            label="Settings"
+            icon={CogIcon}
             onClick={() => setIsSettingsModalOpen(true)}
           />
         </div>
       </div>
-      <hr></hr>
-    </div>
+      <hr />
+    </header>
   )
 }

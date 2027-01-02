@@ -78,6 +78,9 @@ Click **Install**. When the app shows **Running**, open
 3. For repeatable versions, tag a release: `git tag v1.0.1 && git push --tags`
    builds `ghcr.io/YOURUSER/wordimals:1.0.1`; point the app's Tag at it.
 
+Phones show an update on the **second** launch: the first one still opens the
+saved copy while the new version downloads in the background.
+
 ## Troubleshooting
 
 - **App stays "Deploying" / image pull fails with 401 or 403**: the package is

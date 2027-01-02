@@ -34,7 +34,7 @@ export const CENTER_SHARE = 0.15
 // that playing "horse" here doesn't count against "horse" in Wordimals.
 export const historyKey = (word: string) => `m:${word.toLowerCase()}`
 
-const lowerBound = (words: string[], word: string) => {
+const lowerBound = <T extends string | number>(words: T[], word: T) => {
   let lo = 0
   let hi = words.length
   while (lo < hi) {
@@ -145,12 +145,16 @@ let starterPositions: number[] | null = null
 const starters = () =>
   starterPositions || (starterPositions = STARTERS.map(positionOf))
 
-// Starting words within tolerance of a dictionary position.
+// Starting words within tolerance of a dictionary position. Both lists are in
+// alphabetical order, so find the first one and read on from there.
 const startersNear = (target: number) => {
+  const positions = starters()
   const found: string[] = []
-  starters().forEach((p, i) => {
-    if (Math.abs(p - target) <= START_TOLERANCE) found.push(STARTERS[i])
-  })
+  let i = lowerBound(positions, target - START_TOLERANCE)
+  for (; i < positions.length; i++) {
+    if (positions[i] > target + START_TOLERANCE) break
+    found.push(STARTERS[i])
+  }
   return found
 }
 
@@ -208,11 +212,12 @@ export const pickPuzzle = ({
 }
 
 // Progress bar look for a bound that is `d` words from the secret: the bar
-// fills and shifts from red to green roughly with the log of the distance
-// (empty at the starting distance).
+// fills, and its color goes from red through yellow to green, roughly with the
+// log of the distance (empty and red at the starting distance). `heat` is how
+// far along those colors it is, 0 to 1, with 0.5 pure yellow.
 export const barLook = (d: number) => {
   const u = Math.min(1, Math.log(Math.max(d, 1)) / Math.log(START_DISTANCE))
   const fill = 1 - u * u
-  const hue = 120 * Math.min(1, Math.max(0, (0.95 - u) / 0.465))
-  return { fill, hue }
+  const heat = Math.min(1, Math.max(0, (0.95 - u) / 0.465))
+  return { fill, heat }
 }

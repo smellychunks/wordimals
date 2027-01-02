@@ -1,5 +1,5 @@
 import { GUESSES_FOR_MODE } from '../constants/settings'
-import { GENIUS_INDEX } from './hexicon'
+import { GENIUS_INDEX } from './hexiconRanks'
 import {
   GameStats,
   StatsMode,
@@ -61,7 +61,8 @@ export const defaultStatsFor = (mode: StatsMode): GameStats => ({
 export const defaultStats = defaultStatsFor('animals')
 
 export const loadStats = (mode: StatsMode = 'animals') => {
-  return loadStatsFromLocalStorage(mode) || defaultStatsFor(mode)
+  // damaged stats would otherwise crash the app on every launch
+  return cleanStats(loadStatsFromLocalStorage(mode), mode)
 }
 
 export type AllStats = Record<StatsMode, GameStats>

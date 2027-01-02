@@ -50,6 +50,8 @@ export const AlertProvider = ({ children }: Props) => {
   const [isVisible, setIsVisible] = useState(false)
   // Bumped by hideAll; alerts scheduled earlier see the change and drop out.
   const epoch = useRef(0)
+  // The alert on screen, so that an older one's timer can't hide a newer one.
+  const current = useRef(0)
 
   const show = useCallback(
     (showStatus: AlertStatus, newMessage: string, options?: ShowOptions) => {
@@ -68,13 +70,14 @@ export const AlertProvider = ({ children }: Props) => {
         setStatus(showStatus)
         setMessage(newMessage)
         setIsVisible(true)
+        const id = ++current.current
 
         if (!persist) {
           setTimeout(() => {
             if (scheduledEpoch !== epoch.current) {
               return
             }
-            setIsVisible(false)
+            if (id === current.current) setIsVisible(false)
             if (onClose) {
               onClose()
             }

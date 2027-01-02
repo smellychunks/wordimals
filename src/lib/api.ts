@@ -24,27 +24,39 @@ export type Api = {
   ) => Promise<SyncResult>
 }
 
+const TIMEOUT_MS = 8000
+
+// A phone leaving Wi-Fi can leave a request hanging forever, so give up.
+const request = async (url: string, init: RequestInit) => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal })
+    const body = res.ok ? await res.json().catch(() => null) : null
+    return { ok: res.ok && !!body, status: res.status, body }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 const httpApi: Api = {
   async getConfig() {
-    try {
-      const res = await fetch('/api/config', { cache: 'no-store' })
-      if (!res.ok) return { historyMode: 'device' }
-      const body = await res.json()
-      return {
-        historyMode: body.historyMode === 'profile' ? 'profile' : 'device',
-      }
-    } catch (e) {
-      return { historyMode: 'device' }
+    // rejects when the server can't be reached or is in trouble; a plain
+    // static site answers, just not with a config
+    const res = await request('/api/config', { cache: 'no-store' })
+    if (res.status >= 500) throw new Error(`config failed: ${res.status}`)
+    return {
+      historyMode: res.body?.historyMode === 'profile' ? 'profile' : 'device',
     }
   },
   async syncHistory(name, counts, stats) {
-    const res = await fetch('/api/history/sync', {
+    const res = await request('/api/history/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, counts, stats }),
     })
     if (!res.ok) throw new Error(`sync failed: ${res.status}`)
-    return (await res.json()) as SyncResult
+    return res.body as SyncResult
   },
 }
 

@@ -3,12 +3,11 @@ import './App.css'
 import { default as GraphemeSplitter } from 'grapheme-splitter'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { GameLoader, preloadGames } from './components/GameLoader'
 import { PlayAgainButton } from './components/PlayAgainButton'
 import { AlertContainer } from './components/alerts/AlertContainer'
 import { Grid } from './components/grid/Grid'
-import { HexiconBoard } from './components/hexicon/HexiconBoard'
 import { Keyboard } from './components/keyboard/Keyboard'
-import { MiddlingBoard } from './components/middling/MiddlingBoard'
 import { InfoModal } from './components/modals/InfoModal'
 import { ProfileModal } from './components/modals/ProfileModal'
 import { SettingsModal } from './components/modals/SettingsModal'
@@ -36,11 +35,7 @@ import { useAlert } from './context/AlertContext'
 import { HistoryMode, getApi } from './lib/api'
 import { isInAppBrowser } from './lib/browser'
 import { Game, loadGame, saveGame } from './lib/games'
-import {
-  GENIUS_INDEX,
-  RANKS,
-  historyKey as hexiconHistoryKey,
-} from './lib/hexicon'
+import { RANKS } from './lib/hexiconRanks'
 import {
   History,
   loadHistory,
@@ -51,27 +46,31 @@ import {
 import {
   getStoredIsHighContrastMode,
   loadGameStateFromLocalStorage,
+  readStorage,
   saveGameStateToLocalStorage,
   setStoredIsHighContrastMode,
+  writeStorage,
 } from './lib/localStorage'
-import { historyKey } from './lib/middling'
 import {
   LengthRange,
   ThemeMode,
   loadCategories,
   loadClassicMode,
+  loadHistoryMode,
   loadLengthRange,
   loadProfileName,
   loadProfileSkipped,
   loadThemeMode,
   saveCategories,
   saveClassicMode,
+  saveHistoryMode,
   saveLengthRange,
   saveProfileName,
   saveProfileSkipped,
   saveThemeMode,
 } from './lib/preferences'
 import { sameProfile } from './lib/profile'
+import { NO_ROUND, RoundControls, RoundStatus } from './lib/rounds'
 import {
   AllStats,
   addStatsForCompletedGame,
@@ -80,8 +79,6 @@ import {
   mergeAllStats,
   saveAllStats,
 } from './lib/stats'
-import { HexiconResult, useHexicon } from './lib/useHexicon'
-import { MiddlingResult, useMiddling } from './lib/useMiddling'
 import {
   findFirstUnusedReveal,
   isValidSolution,
@@ -98,6 +95,10 @@ const loadInitialGame = () => {
     saved &&
     typeof saved.solution === 'string' &&
     Array.isArray(saved.guesses) &&
+    saved.guesses.length <= MAX_CHALLENGES &&
+    saved.guesses.every(
+      (g) => typeof g === 'string' && g.length === saved.solution.length
+    ) &&
     isValidSolution(saved.solution, !!saved.classic)
   ) {
     return {
@@ -173,9 +174,7 @@ function App() {
   const stats = allStats[statsMode]
 
   const [isHardMode, setIsHardMode] = useState(
-    localStorage.getItem('gameMode')
-      ? localStorage.getItem('gameMode') === 'hard'
-      : false
+    () => readStorage('gameMode') === 'hard'
   )
 
   const isFirstVisit = initialGame.isNew
@@ -224,9 +223,9 @@ function App() {
   }
 
   const handleHardMode = (isHard: boolean) => {
-    if (guesses.length === 0 || localStorage.getItem('gameMode') === 'hard') {
+    if (guesses.length === 0 || isHardMode) {
       setIsHardMode(isHard)
-      localStorage.setItem('gameMode', isHard ? 'hard' : 'normal')
+      writeStorage('gameMode', isHard ? 'hard' : 'normal')
     } else {
       showErrorAlert(HARD_MODE_ALERT_MESSAGE)
     }
@@ -245,8 +244,13 @@ function App() {
   lengthRef.current = lengthRange
   const classicRef = useRef(classicMode)
   classicRef.current = classicMode
-  const middlingRerollRef = useRef<() => void>(() => {})
-  const hexiconRerollRef = useRef<() => void>(() => {})
+  const currentGuessRef = useRef(currentGuess)
+  currentGuessRef.current = currentGuess
+  const solutionRef = useRef(solution)
+  solutionRef.current = solution
+  // the Middling or Hexicon round, when one of them is on screen
+  const roundControls = useRef<RoundControls | null>(null)
+  const [round, setRound] = useState<RoundStatus>(NO_ROUND)
   const statsRef = useRef(allStats)
   statsRef.current = allStats
   const historyRef = useRef(history)
@@ -271,12 +275,24 @@ function App() {
     let cancelled = false
     getApi()
       .getConfig()
-      .then((c) => !cancelled && setHistoryMode(c.historyMode))
-      .catch(() => !cancelled && setHistoryMode('device'))
+      .then((c) => {
+        if (cancelled) return
+        saveHistoryMode(c.historyMode)
+        setHistoryMode(c.historyMode)
+      })
+      // out of reach: assume nothing changed since last time, so that rounds
+      // played now still reach the server later
+      .catch(() => !cancelled && setHistoryMode(loadHistoryMode()))
     return () => {
       cancelled = true
     }
   }, [])
+
+  // Rounds the server doesn't have yet, because it was out of reach.
+  const unsynced = useRef(false)
+  // Changes with the player, so a late answer for one name is never applied
+  // to another.
+  const player = useRef(0)
 
   // Send local counts to the server and take back the merged result.
   // `replace` drops the local counts first (used when switching to another
@@ -284,11 +300,23 @@ function App() {
   const syncProfile = useCallback(
     async (name: string, replace = false) => {
       const base = replace ? {} : historyRef.current.counts
-      const result = await getApi().syncHistory(
-        name,
-        base,
-        replace ? undefined : statsRef.current
-      )
+      const asked = player.current
+      const sentCounts = historyRef.current
+      let result
+      try {
+        result = await getApi().syncHistory(
+          name,
+          base,
+          replace ? undefined : statsRef.current
+        )
+      } catch (e) {
+        if (!replace && asked === player.current) unsynced.current = true
+        throw e
+      }
+      if (asked !== player.current) return
+      if (replace) player.current += 1
+      // a round finished meanwhile is not on the server yet
+      unsynced.current = !replace && historyRef.current !== sentCounts
       const merged = mergeHistories(
         replace ? { counts: {} } : historyRef.current,
         { counts: result.counts }
@@ -303,27 +331,33 @@ function App() {
       commitStats(replace ? remote : mergeAllStats(statsRef.current, remote))
       setProfileName(result.name)
       saveProfileName(result.name)
-      return merged
+      profileRef.current = result.name
     },
     [commitHistory, commitStats]
   )
 
   // On load, in profile mode with a name: pull the server's history. A round
-  // nobody has started yet is re-drawn so it already reflects that history.
+  // nobody has started yet is re-drawn if its word was already played, say on
+  // another device.
   useEffect(() => {
     if (historyMode !== 'profile' || !profileRef.current) return
     syncProfile(profileRef.current)
-      .then((merged) => {
-        middlingRerollRef.current()
-        hexiconRerollRef.current()
-        if (guessesRef.current.length === 0) {
+      .then(() => {
+        roundControls.current?.avoidRepeat()
+        const played =
+          historyRef.current.counts[solutionRef.current.toLowerCase()]
+        if (
+          played &&
+          guessesRef.current.length === 0 &&
+          !currentGuessRef.current
+        ) {
           setClassicGame(classicRef.current)
           setSolution((prev) =>
             pickNewSolution({
               categories: categoriesRef.current,
               lengths: lengthRef.current,
               classic: classicRef.current,
-              history: merged,
+              history: historyRef.current,
               previous: prev,
             })
           )
@@ -333,6 +367,30 @@ function App() {
         // offline or server down: keep playing on local history
       })
   }, [historyMode, syncProfile])
+
+  // Rounds the server missed are sent when the phone is back online or the app
+  // is opened again, rather than after the next finished round.
+  useEffect(() => {
+    if (historyMode !== 'profile') return
+    const retry = () => {
+      if (document.hidden || !unsynced.current || !profileRef.current) return
+      syncProfile(profileRef.current).catch(() => undefined)
+    }
+    window.addEventListener('online', retry)
+    document.addEventListener('visibilitychange', retry)
+    return () => {
+      window.removeEventListener('online', retry)
+      document.removeEventListener('visibilitychange', retry)
+    }
+  }, [historyMode, syncProfile])
+
+  // The other games load once this one is on screen.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      preloadGames().catch(() => undefined) // tried again when one is opened
+    }, 1500)
+    return () => clearTimeout(timer)
+  }, [])
 
   // First run in profile mode: ask for a name once the how-to has been seen.
   const [hasSeenInfo, setHasSeenInfo] = useState(!initialGame.isNew)
@@ -365,6 +423,8 @@ function App() {
   }
 
   const handleSignOut = () => {
+    player.current += 1
+    unsynced.current = false
     setProfileName('')
     saveProfileName('')
     setProfileSkipped(true)
@@ -401,77 +461,26 @@ function App() {
     finishRound(classicGame ? 'classic' : 'animals', count, solution)
 
   const getHistory = useCallback(() => historyRef.current, [])
-  const middling = useMiddling({
-    getHistory,
-    onComplete: (r: MiddlingResult) =>
-      finishRound('middling', r.wrongGuesses, historyKey(r.answer)),
-  })
-  middlingRerollRef.current = middling.reroll
-
-  const hexicon = useHexicon({
-    getHistory,
-    onComplete: (r: HexiconResult) =>
-      finishRound('hexicon', r.rank, hexiconHistoryKey(r.pangram)),
-  })
-  hexiconRerollRef.current = hexicon.reroll
+  const finishRef = useRef(finishRound)
+  finishRef.current = finishRound
+  const onRoundComplete = (count: number, wordKey: string) => {
+    if (game !== 'wordimals') finishRef.current(game, count, wordKey)
+  }
 
   const setGame = (next: Game) => {
+    if (next === game) return
     setGameState(next)
+    setRound(NO_ROUND)
     saveGame(next)
     hideAllAlerts()
-  }
-
-  const onMiddlingEnter = () => {
-    const problem = middling.enter()
-    if (!problem) return
-    showErrorAlert(
-      {
-        letters: 'Letters only',
-        short: 'Use at least 3 letters',
-        long: 'Too long (15 letters max)',
-        unknown: 'Not in word list',
-        repeat: 'Already guessed',
-      }[problem]
-    )
-  }
-
-  const onHexiconEnter = () => {
-    const result = hexicon.enter()
-    if (!result) return
-    if ('problem' in result) {
-      showErrorAlert(
-        {
-          short: 'Too short',
-          letters: 'Bad letters',
-          center: 'Missing center letter',
-          unknown: 'Not in word list',
-          repeat: 'Already found',
-        }[result.problem]
-      )
-    } else {
-      const praise = result.pangram
-        ? 'Pangram!'
-        : result.points >= 7
-        ? 'Awesome!'
-        : result.points === 6
-        ? 'Great!'
-        : result.points === 5
-        ? 'Nice!'
-        : 'Good'
-      showSuccessAlert(`${praise} +${result.points}`, { durationMs: 1200 })
-    }
   }
 
   // first time in Middling or Hexicon: show how it works
   useEffect(() => {
     if (game === 'wordimals') return
     const seenKey = `${game}InfoSeen`
-    try {
-      if (localStorage.getItem(seenKey)) return
-      localStorage.setItem(seenKey, '1')
-    } catch (e) {
-      // show it again next time
-    }
+    if (readStorage(seenKey)) return
+    writeStorage(seenKey, '1')
     setIsInfoModalOpen(true)
   }, [game])
 
@@ -561,7 +570,9 @@ function App() {
     !!hint &&
     (categories.length > 1 || solutionCategory !== 'animals')
 
+  const revealTimer = useRef<number>()
   const startNewGame = () => {
+    clearTimeout(revealTimer.current)
     hideAllAlerts()
     setIsStatsModalOpen(false)
     setCurrentGuess('')
@@ -633,7 +644,8 @@ function App() {
     setIsRevealing(true)
     // turn this back off after all
     // chars have been revealed
-    setTimeout(() => {
+    clearTimeout(revealTimer.current)
+    revealTimer.current = window.setTimeout(() => {
       setIsRevealing(false)
     }, REVEAL_TIME_MS * solution.length)
 
@@ -664,46 +676,15 @@ function App() {
         />
 
         <div className="mx-auto flex min-h-0 w-full grow flex-col px-1 pt-2 pb-8 sm:px-6 md:max-w-7xl lg:px-8 short:pb-2 short:pt-2">
-          {game === 'hexicon' ? (
-            <div className="flex min-h-0 grow flex-col justify-start overflow-y-auto pb-6 short:pb-2">
-              <HexiconBoard
-                puzzle={hexicon.puzzle}
-                found={hexicon.found}
-                common={hexicon.common}
-                typed={hexicon.typed}
-                score={hexicon.score}
-                total={hexicon.total}
-                rank={hexicon.rank}
-                over={hexicon.over}
-                onLetter={hexicon.type}
-                onDelete={hexicon.backspace}
-                onEnter={onHexiconEnter}
-                onShuffle={hexicon.shuffle}
-                onReveal={hexicon.reveal}
-                onPlayAgain={hexicon.newGame}
-              />
-            </div>
-          ) : game === 'middling' ? (
-            <>
-              <div className="flex grow flex-col justify-center pb-6 short:pb-2">
-                <MiddlingBoard
-                  puzzle={middling.puzzle}
-                  guesses={middling.guesses}
-                  typed={middling.typed}
-                  isWon={middling.isWon}
-                  isLost={middling.isLost}
-                  onPlayAgain={middling.newGame}
-                />
-              </div>
-              <Keyboard
-                onChar={middling.type}
-                onDelete={middling.backspace}
-                onEnter={onMiddlingEnter}
-                solution=""
-                guesses={[]}
-                isRevealing={false}
-              />
-            </>
+          {game !== 'wordimals' ? (
+            <GameLoader
+              key={game}
+              game={game}
+              getHistory={getHistory}
+              onStatus={setRound}
+              onComplete={onRoundComplete}
+              controls={roundControls}
+            />
           ) : (
             <>
               <div className="flex grow flex-col justify-center pb-6 short:pb-2">
@@ -742,28 +723,10 @@ function App() {
             isOpen={isStatsModalOpen}
             handleClose={() => setIsStatsModalOpen(false)}
             solution={solution}
-            guesses={
-              game === 'middling'
-                ? middling.guesses
-                : game === 'hexicon'
-                ? []
-                : guesses
-            }
+            guesses={game === 'wordimals' ? guesses : []}
             gameStats={stats}
-            isGameLost={
-              game === 'middling'
-                ? middling.isLost
-                : game === 'hexicon'
-                ? hexicon.over && hexicon.rank < GENIUS_INDEX
-                : isGameLost
-            }
-            isGameWon={
-              game === 'middling'
-                ? middling.isWon
-                : game === 'hexicon'
-                ? hexicon.over && hexicon.rank >= GENIUS_INDEX
-                : isGameWon
-            }
+            isGameLost={game === 'wordimals' ? isGameLost : round.isLost}
+            isGameWon={game === 'wordimals' ? isGameWon : round.isWon}
             hideShare={game !== 'wordimals'}
             handleShareToClipboard={() => showSuccessAlert(GAME_COPIED_MESSAGE)}
             handleShareFailure={() =>
@@ -782,19 +745,14 @@ function App() {
             }
             handlePlayAgain={() => {
               setIsStatsModalOpen(false)
-              if (game === 'middling') middling.newGame()
-              else if (game === 'hexicon') hexicon.newGame()
-              else startNewGame()
+              if (game === 'wordimals') startNewGame()
+              else roundControls.current?.newGame()
             }}
             isHardMode={isHardMode}
             isDarkMode={isDarkMode}
             isHighContrastMode={isHighContrastMode}
             numberOfGuessesMade={
-              game === 'middling'
-                ? middling.guesses.length
-                : game === 'hexicon'
-                ? hexicon.rank + 1
-                : guesses.length
+              game === 'wordimals' ? guesses.length : round.guessCount
             }
             rowLabels={
               game === 'hexicon' ? RANKS.map((r) => r.name) : undefined
@@ -824,9 +782,8 @@ function App() {
             }}
             handleNewGame={() => {
               setIsSettingsModalOpen(false)
-              if (game === 'middling') middling.newGame()
-              else if (game === 'hexicon') hexicon.newGame()
-              else startNewGame()
+              if (game === 'wordimals') startNewGame()
+              else roundControls.current?.newGame()
             }}
           />
           <ProfileModal

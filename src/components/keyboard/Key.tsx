@@ -4,6 +4,7 @@ import { ReactNode } from 'react'
 import { REVEAL_TIME_MS } from '../../constants/settings'
 import { getStoredIsHighContrastMode } from '../../lib/localStorage'
 import { CharStatus } from '../../lib/statuses'
+import { usePress } from '../../lib/usePress'
 
 type Props = {
   children?: ReactNode
@@ -53,17 +54,15 @@ export const Key = ({
     width: `${width}px`,
   }
 
-  const handleClick: React.MouseEventHandler<HTMLButtonElement> = (event) => {
-    onClick(value)
-    event.currentTarget.blur()
-  }
+  const press = usePress(() => onClick(value))
 
   return (
     <button
+      type="button"
       style={styles}
       aria-label={`${value}${status ? ' ' + status : ''}`}
       className={classes}
-      onClick={handleClick}
+      {...press}
     >
       {children || value}
     </button>

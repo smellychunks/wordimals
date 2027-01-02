@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import React from 'react'
 
 import App from './App'
+import { preloadGames } from './components/GameLoader'
 import { GAME_TITLE } from './constants/strings'
 import { AlertProvider } from './context/AlertContext'
 import { loadGameStateFromLocalStorage } from './lib/localStorage'
@@ -22,6 +23,9 @@ const renderApp = () =>
 
 const wordLength = () =>
   Number(screen.getByTestId('grid').getAttribute('data-word-length'))
+
+// Middling and Hexicon load on demand; have them ready so they draw at once
+beforeAll(() => preloadGames())
 
 beforeEach(() => {
   localStorage.clear()
@@ -231,6 +235,91 @@ test('no transfer-stats button any more', () => {
   renderApp()
   fireEvent.click(screen.getByLabelText('Statistics'))
   expect(screen.queryByText(/transfer/i)).not.toBeInTheDocument()
+})
+
+test('a key acts once, when the finger lands', () => {
+  localStorage.setItem(
+    'gameState',
+    JSON.stringify({ solution: 'LION', guesses: ['BEAR'] })
+  )
+  renderApp()
+  const filled = () =>
+    Array.from(document.querySelectorAll('.cell-fill-animation'))
+      .map((c) => c.textContent)
+      .join('')
+  const key = screen.getByLabelText('L')
+  fireEvent.pointerDown(key)
+  expect(filled()).toBe('L')
+  fireEvent.click(key, { detail: 1 }) // the click that follows a tap
+  expect(filled()).toBe('L')
+  fireEvent.click(key) // a screen reader's click, with no tap before it
+  expect(filled()).toBe('LL')
+})
+
+test('damaged stats and rounds do not stop the app from opening', () => {
+  localStorage.setItem('gameStats', '{"totalGames":3}')
+  localStorage.setItem(
+    'gameState',
+    JSON.stringify({ solution: 'LION', guesses: [null, 7] })
+  )
+  renderApp()
+  fireEvent.click(screen.getByLabelText('Statistics'))
+  expect(screen.getByText('Statistics')).toBeInTheDocument()
+})
+
+describe('server sync', () => {
+  const wait = () => act(async () => void (await Promise.resolve()))
+  afterEach(() => {
+    delete (window as any).__WORDIMALS_API__
+  })
+
+  test('an unplayed round stays put unless its word was already played', async () => {
+    const open = async (counts: Record<string, number>) => {
+      localStorage.clear()
+      localStorage.setItem('profileName', 'Ann')
+      localStorage.setItem(
+        'gameState',
+        JSON.stringify({ solution: 'LION', guesses: [] })
+      )
+      ;(window as any).__WORDIMALS_API__ = {
+        getConfig: async () => ({ historyMode: 'profile' }),
+        syncHistory: async (name: string) => ({ name, counts }),
+      }
+      const view = renderApp()
+      await wait()
+      await wait()
+      const { solution } = loadGameStateFromLocalStorage()!
+      view.unmount()
+      return solution
+    }
+    expect(await open({ bear: 1 })).toBe('LION')
+    expect(await open({ lion: 1 })).not.toBe('LION')
+  })
+
+  test('sends missed rounds once the server is back', async () => {
+    const syncHistory = jest.fn().mockRejectedValue(new Error('offline'))
+    ;(window as any).__WORDIMALS_API__ = {
+      getConfig: async () => {
+        throw new Error('offline')
+      },
+      syncHistory,
+    }
+    localStorage.setItem('historyMode', 'profile') // from an earlier launch
+    localStorage.setItem('profileName', 'Ann')
+    localStorage.setItem('playedCounts', '{"counts":{"lion":1}}')
+    renderApp()
+    await wait()
+    await wait()
+    expect(syncHistory).toHaveBeenCalledTimes(1)
+    syncHistory.mockImplementation(async (name, counts) => ({ name, counts }))
+    fireEvent(window, new Event('online'))
+    await wait()
+    expect(syncHistory).toHaveBeenCalledTimes(2)
+    expect(syncHistory.mock.calls[1][1]).toEqual({ lion: 1 })
+    // nothing left to send
+    fireEvent(window, new Event('online'))
+    expect(syncHistory).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('Middling', () => {

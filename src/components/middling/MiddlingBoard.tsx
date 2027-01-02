@@ -21,7 +21,14 @@ type Props = {
   onPlayAgain: () => void
 }
 
-const textShadow = { textShadow: '0 1px 2px rgba(0,0,0,0.55)' }
+const textShadow = {
+  textShadow: '0 1px 2px rgba(0,0,0,0.7), 0 0 3px rgba(0,0,0,0.45)',
+}
+
+// Slides the red-yellow-green strip behind a bar (.bar-fill in index.css), so
+// the color always passes through yellow. Fading red straight to green would
+// mix them into brown.
+const heatStyle = (heat: number) => ({ backgroundPositionX: `${heat * 100}%` })
 
 const ANIMATION_MS = 1800
 
@@ -55,7 +62,7 @@ const CountingNumber = ({ value }: { value: number }) => {
 }
 
 // One bracket: the closest known word on one side of the secret word. The
-// fill grows and turns from red toward green as the word gets closer, and
+// fill grows and goes from red through yellow to green as the word gets closer, and
 // animates whenever the word changes (and when the round starts).
 const Bar = ({
   testId,
@@ -75,11 +82,14 @@ const Bar = ({
 }) => {
   const [shown, setShown] = useState(false)
   useEffect(() => {
-    const id = requestAnimationFrame(() => setShown(true))
+    // on the second frame: the empty bar has to be drawn once to animate
+    let id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(() => setShown(true))
+    })
     return () => cancelAnimationFrame(id)
   }, [])
   // on a win the bars fill completely and turn green
-  const { fill, hue } = won ? { fill: 1, hue: 120 } : barLook(gap)
+  const { fill, heat } = won ? { fill: 1, heat: 1 } : barLook(gap)
   return (
     <div
       data-testid={testId}
@@ -91,12 +101,12 @@ const Bar = ({
     >
       <div
         data-testid={`${testId}-fill`}
-        className="absolute inset-y-0 left-0"
+        className="bar-fill absolute inset-y-0 left-0"
         style={{
+          ...heatStyle(shown ? heat : 0),
           width: `${shown ? fill * 100 : 0}%`,
-          backgroundColor: `hsl(${shown ? hue : 0}, 45%, 38%)`,
           transition:
-            'width 1800ms cubic-bezier(0.25, 0.8, 0.3, 1), background-color 1800ms ease-out',
+            'width 1800ms cubic-bezier(0.25, 0.8, 0.3, 1), background-position 1800ms ease-out',
         }}
       />
       <div className="relative flex h-full items-center justify-between gap-3 px-4">
@@ -125,9 +135,9 @@ const GuessList = ({
   <ol data-testid="guess-list" className="flex flex-col gap-1.5 pb-2">
     {guesses.map((g, i) => {
       const clue = clueFor(g, answer)
-      const { fill, hue } =
+      const { fill, heat } =
         clue.direction === 'correct'
-          ? { fill: 1, hue: 120 }
+          ? { fill: 1, heat: 1 }
           : barLook(clue.distance)
       return (
         <li
@@ -136,11 +146,8 @@ const GuessList = ({
           className="relative h-9 overflow-hidden rounded-lg bg-slate-700 text-white dark:bg-slate-800"
         >
           <div
-            className="absolute inset-y-0 left-0"
-            style={{
-              width: `${fill * 100}%`,
-              backgroundColor: `hsl(${hue}, 45%, 38%)`,
-            }}
+            className="bar-fill absolute inset-y-0 left-0"
+            style={{ ...heatStyle(heat), width: `${fill * 100}%` }}
           />
           <div
             className="relative flex h-full items-center justify-between px-3 text-sm"

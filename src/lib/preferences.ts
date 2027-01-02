@@ -1,5 +1,7 @@
 import { MAX_WORD_LENGTH, MIN_WORD_LENGTH } from '../constants/buckets'
 import { ALL_CATEGORIES, Category } from '../constants/pools'
+import { HistoryMode } from './api'
+import { readStorage, writeStorage } from './localStorage'
 
 // Settings kept on this device only.
 
@@ -67,6 +69,13 @@ export const saveProfileName = (name: string) => {
     // ignore
   }
 }
+
+// How the server last said it keeps history, for when it can't be asked.
+export const loadHistoryMode = (): HistoryMode =>
+  readStorage('historyMode') === 'profile' ? 'profile' : 'device'
+
+export const saveHistoryMode = (mode: HistoryMode) =>
+  writeStorage('historyMode', mode)
 
 // "Not now" on the first-run name prompt.
 export const loadProfileSkipped = () => {

@@ -6,6 +6,7 @@ import {
   Puzzle,
   checkWord,
   commonWords,
+  historyKey,
   isPangram,
   lettersOf,
   pickPuzzle,
@@ -64,15 +65,22 @@ type Options = {
 // State and rules for one Hexicon round. The round is saved as it goes. It
 // ends when every familiar word is found or when the player reveals the words.
 export const useHexicon = ({ getHistory, onComplete }: Options) => {
-  const [initial] = useState(
-    () =>
-      load() || {
-        puzzle: pickPuzzle({ history: getHistory() }),
-        found: [] as string[],
-        over: false,
-      }
-  )
-  const [isNew] = useState(() => load() === null)
+  const [initial] = useState(() => {
+    const saved = load()
+    // an untouched puzzle may have been finished on another device since
+    const stale =
+      !!saved &&
+      !saved.over &&
+      saved.found.length === 0 &&
+      !!getHistory().counts[historyKey(saved.puzzle.pangram)]
+    return saved && !stale
+      ? saved
+      : {
+          puzzle: pickPuzzle({ history: getHistory() }),
+          found: [] as string[],
+          over: false,
+        }
+  })
   const [puzzle, setPuzzle] = useState<Puzzle>(initial.puzzle)
   const [found, setFound] = useState<string[]>(initial.found)
   const [over, setOver] = useState(initial.over)
@@ -154,26 +162,18 @@ export const useHexicon = ({ getHistory, onComplete }: Options) => {
     setTyped('')
   }, [getHistory, puzzle.pangram])
 
-  // Before the first word nothing is lost by drawing again, e.g. once the
-  // server's word history has arrived.
-  const reroll = useCallback(() => {
-    if (over) return
-    setFound((f) => {
-      if (f.length === 0) {
-        setPuzzle((p) =>
-          pickPuzzle({ history: getHistory(), previous: p.pangram })
-        )
-      }
-      return f
-    })
-  }, [getHistory, over])
+  // Before the first word nothing is lost by drawing again, but only do so if
+  // this puzzle turns out to have been played.
+  const avoidRepeat = useCallback(() => {
+    if (over || found.length > 0 || typed) return
+    if (getHistory().counts[historyKey(puzzle.pangram)]) newGame()
+  }, [getHistory, over, found.length, typed, puzzle.pangram, newGame])
 
   return {
     puzzle,
     found,
     typed,
     over,
-    isNew,
     common,
     score,
     total,
@@ -184,6 +184,6 @@ export const useHexicon = ({ getHistory, onComplete }: Options) => {
     enter,
     reveal,
     newGame,
-    reroll,
+    avoidRepeat,
   }
 }

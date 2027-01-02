@@ -34,6 +34,12 @@ test('saves and loads', () => {
   expect(loadHistory().counts).toEqual({ lion: 2 })
 })
 
+test("keeps every game's words", () => {
+  const counts = { lion: 1, 'm:market': 2, 'h:cabinet': 3 }
+  saveHistory({ counts })
+  expect(loadHistory().counts).toEqual(counts)
+})
+
 test('upgrades the old played-words list', () => {
   localStorage.setItem('playedWords', JSON.stringify(['lion', 'bear']))
   expect(loadHistory().counts).toEqual({ lion: 1, bear: 1 })

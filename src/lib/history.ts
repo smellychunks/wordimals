@@ -20,7 +20,7 @@ const clean = (value: unknown): History => {
   const raw = (value as History | null)?.counts
   if (raw && typeof raw === 'object') {
     for (const [word, n] of Object.entries(raw)) {
-      if (/^(m:)?[a-z]{2,12}$/.test(word) && Number.isFinite(n) && n > 0) {
+      if (/^([mh]:)?[a-z]{2,12}$/.test(word) && Number.isFinite(n) && n > 0) {
         counts[word] = Math.floor(n)
       }
     }

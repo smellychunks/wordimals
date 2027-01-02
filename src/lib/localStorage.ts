@@ -1,3 +1,20 @@
+// Storage can be full or blocked. The game then goes on without saving.
+export const readStorage = (key: string) => {
+  try {
+    return localStorage.getItem(key)
+  } catch (e) {
+    return null
+  }
+}
+
+export const writeStorage = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value)
+  } catch (e) {
+    // nothing to be done
+  }
+}
+
 const gameStateKey = 'gameState'
 const highContrastKey = 'highContrast'
 
@@ -9,11 +26,11 @@ export type StoredGameState = {
 }
 
 export const saveGameStateToLocalStorage = (gameState: StoredGameState) => {
-  localStorage.setItem(gameStateKey, JSON.stringify(gameState))
+  writeStorage(gameStateKey, JSON.stringify(gameState))
 }
 
 export const loadGameStateFromLocalStorage = () => {
-  const state = localStorage.getItem(gameStateKey)
+  const state = readStorage(gameStateKey)
   if (!state) {
     return null
   }
@@ -47,7 +64,7 @@ export const saveStatsToLocalStorage = (
   gameStats: GameStats,
   mode: StatsMode = 'animals'
 ) => {
-  localStorage.setItem(gameStatKey(mode), JSON.stringify(gameStats))
+  writeStorage(gameStatKey(mode), JSON.stringify(gameStats))
 }
 
 export const loadStatsFromLocalStorage = (mode: StatsMode = 'animals') => {
@@ -61,13 +78,12 @@ export const loadStatsFromLocalStorage = (mode: StatsMode = 'animals') => {
 
 export const setStoredIsHighContrastMode = (isHighContrast: boolean) => {
   if (isHighContrast) {
-    localStorage.setItem(highContrastKey, '1')
+    writeStorage(highContrastKey, '1')
   } else {
-    localStorage.removeItem(highContrastKey)
+    writeStorage(highContrastKey, '')
   }
 }
 
 export const getStoredIsHighContrastMode = () => {
-  const highContrast = localStorage.getItem(highContrastKey)
-  return highContrast === '1'
+  return readStorage(highContrastKey) === '1'
 }

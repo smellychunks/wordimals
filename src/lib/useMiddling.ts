@@ -7,6 +7,7 @@ import {
   MIDDLING_MAX_GUESSES,
   Puzzle,
   checkGuess,
+  historyKey,
   pickPuzzle,
 } from './middling'
 
@@ -51,11 +52,15 @@ type Options = {
 export const useMiddling = ({ getHistory, onComplete }: Options) => {
   const [initial] = useState(() => {
     const saved = load()
-    return (
-      saved || { puzzle: pickPuzzle({ history: getHistory() }), guesses: [] }
-    )
+    // an untouched puzzle may have been finished on another device since
+    const stale =
+      !!saved &&
+      saved.guesses.length === 0 &&
+      !!getHistory().counts[historyKey(saved.puzzle.answer)]
+    return saved && !stale
+      ? saved
+      : { puzzle: pickPuzzle({ history: getHistory() }), guesses: [] }
   })
-  const [isNew] = useState(() => load() === null)
   const [puzzle, setPuzzle] = useState<Puzzle>(initial.puzzle)
   const [guesses, setGuesses] = useState<string[]>(initial.guesses)
   // letters typed so far on the on-screen (or physical) keyboard
@@ -114,18 +119,14 @@ export const useMiddling = ({ getHistory, onComplete }: Options) => {
     setTyped('')
   }, [getHistory, puzzle.answer])
 
-  // Before the first guess nothing is lost by drawing again, e.g. once the
-  // server's word history has arrived.
-  const reroll = useCallback(() => {
-    setGuesses((g) => {
-      if (g.length === 0) {
-        setPuzzle((p) =>
-          pickPuzzle({ history: getHistory(), previous: p.answer })
-        )
-      }
-      return g
-    })
-  }, [getHistory])
+  // Before the first guess nothing is lost by drawing again, but only do so if
+  // the word turns out to have been played: a puzzle changing under the
+  // player's eyes is confusing, and drawing one takes a moment.
+  const avoidRepeat = useCallback(() => {
+    if (guesses.length > 0 || typed) return
+    const played = getHistory().counts[historyKey(puzzle.answer)]
+    if (played) newGame()
+  }, [getHistory, guesses.length, typed, puzzle.answer, newGame])
 
   return {
     puzzle,
@@ -134,11 +135,10 @@ export const useMiddling = ({ getHistory, onComplete }: Options) => {
     isWon,
     isLost,
     isOver,
-    isNew,
     type,
     backspace,
     enter,
     newGame,
-    reroll,
+    avoidRepeat,
   }
 }

@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+html {
+  /* no double-tap zoom, so quick taps on the keys register at once */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 :root {
   /* Largest tile size; shrinks on short screens like the original layout. */
   --cell-max: 3.5rem;
@@ -25,6 +31,10 @@
 .high-contrast {
   --correct-cell-bg-color: theme('colors.orange.400');
   --present-cell-bg-color: theme('colors.cyan.400');
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
 }
 
 /* The visible height. Measured by the browser, not by script: a script can
@@ -59,6 +69,21 @@
   width: var(--cell-size);
   height: var(--cell-size);
   font-size: calc(var(--cell-size) * 0.64);
+}
+
+.bar-fill {
+  /* A strip far wider than the bar, so the bar shows one color at a time. The
+     yellow band in the middle is flat: solid yellow, never brown. */
+  background-image: linear-gradient(
+    90deg,
+    #b91c1c 0%,
+    #ea580c 24%,
+    #eab308 42%,
+    #eab308 58%,
+    #65a30d 78%,
+    #15803d 100%
+  );
+  background-size: 10000% 100%;
 }
 
 .cell-fill-animation {

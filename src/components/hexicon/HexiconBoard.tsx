@@ -8,6 +8,8 @@ import {
   lettersOf,
   wordPoints,
 } from '../../lib/hexicon'
+import { useKeys } from '../../lib/useKeys'
+import { usePress } from '../../lib/usePress'
 import { PlayAgainButton } from '../PlayAgainButton'
 
 const W = 84 // cell width in px (pointy-top hexagons)
@@ -62,9 +64,9 @@ const Cell = ({
     aria-label={`Letter ${letter.toUpperCase()}`}
     data-testid={isCenter ? 'hex-center' : 'hex-outer'}
     disabled={disabled}
-    onClick={onPress}
+    {...usePress(onPress)}
     className={classnames(
-      'absolute flex items-center justify-center text-3xl font-bold uppercase transition-transform duration-100 active:scale-95',
+      'absolute flex touch-none select-none items-center justify-center text-3xl font-bold uppercase transition-transform duration-100 active:scale-95',
       isCenter
         ? 'bg-amber-400 text-gray-900'
         : 'bg-slate-200 text-gray-900 dark:bg-slate-600 dark:text-white'
@@ -120,7 +122,7 @@ const RoundButton = ({
   <button
     type="button"
     data-testid={testId}
-    onClick={onClick}
+    {...usePress(onClick)}
     className="rounded-full border border-slate-300 px-5 py-2.5 text-sm font-semibold text-gray-900 active:bg-slate-200 dark:border-slate-500 dark:text-white dark:active:bg-slate-600"
   >
     {label}
@@ -150,19 +152,7 @@ export const HexiconBoard = ({
     setShowList(false)
   }, [puzzle.pangram])
 
-  // physical keyboard
-  useEffect(() => {
-    const listener = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null
-      if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
-      if (e.ctrlKey || e.metaKey || e.altKey) return
-      if (e.code === 'Enter') onEnter()
-      else if (e.code === 'Backspace') onDelete()
-      else if (/^[a-zA-Z]$/.test(e.key)) onLetter(e.key)
-    }
-    window.addEventListener('keyup', listener)
-    return () => window.removeEventListener('keyup', listener)
-  }, [onEnter, onDelete, onLetter])
+  useKeys({ onLetter, onDelete, onEnter })
 
   const letters = lettersOf(puzzle)
   const cx = (W * 3 + GAP * 2) / 2 - W / 2

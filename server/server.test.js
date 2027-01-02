@@ -2,6 +2,7 @@
 const test = require('node:test')
 const assert = require('node:assert')
 const fs = require('fs')
+const net = require('net')
 const os = require('os')
 const path = require('path')
 const { createApp } = require('./server')
@@ -165,7 +166,7 @@ test('profile mode rejects bad input and survives hostile counts', async () => {
   assert.deepStrictEqual((await bad.json()).counts, { wolf: 1000 })
   const big = await fetch(`${base}/api/history/sync`, {
     method: 'POST',
-    body: 'x'.repeat(100 * 1024),
+    body: 'x'.repeat(600 * 1024),
   })
   assert.strictEqual(big.status, 413)
   server.closeAllConnections()
@@ -203,6 +204,88 @@ test('large text assets are gzipped when the client accepts it', async () => {
     })
     assert.strictEqual(plain.headers.get('content-encoding'), null)
     assert.strictEqual(await plain.text(), js)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
+test('malformed requests get an error and the server stays up', async () => {
+  const { server, base } = await start('device')
+  const port = server.address().port
+  const raw = (line) =>
+    new Promise((resolve, reject) => {
+      const socket = net.connect(port, '127.0.0.1')
+      let text = ''
+      socket.on('data', (d) => (text += d))
+      socket.on('end', () => resolve(text))
+      socket.on('error', reject)
+      socket.write(`${line} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`)
+    })
+  try {
+    assert.match(await raw('GET //'), /^HTTP\/1.1 400/)
+    assert.match(await raw('GET /%E0%A4%A'), /^HTTP\/1.1 400/)
+    assert.match(await raw('GET /%00'), /^HTTP\/1.1 200/)
+    assert.strictEqual((await fetch(`${base}/`)).status, 200)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
+test('the page opens from the saved copy and revalidates cheaply', async () => {
+  const { server, base } = await start('device')
+  try {
+    const res = await fetch(`${base}/`)
+    assert.match(res.headers.get('cache-control'), /stale-while-revalidate/)
+    const etag = res.headers.get('etag')
+    assert.ok(etag)
+    const again = await fetch(`${base}/`, {
+      headers: { 'If-None-Match': etag },
+    })
+    assert.strictEqual(again.status, 304)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
+test('a damaged profile is set aside, and an unreadable one is not replaced', async () => {
+  const { server, base, dataDir } = await start('profile')
+  const dir = path.join(dataDir, 'profiles')
+  try {
+    await post(base, { name: 'Ann', counts: { lion: 2 } })
+    const [name] = fs.readdirSync(dir)
+    fs.writeFileSync(path.join(dir, name), '{"counts": {"li')
+    const res = await post(base, { name: 'Ann', counts: { wolf: 1 } })
+    assert.deepStrictEqual((await res.json()).counts, { wolf: 1 })
+    assert.ok(fs.readdirSync(dir).some((f) => f.includes('.damaged-')))
+
+    fs.rmSync(path.join(dir, name))
+    fs.mkdirSync(path.join(dir, name)) // reading it fails, but it exists
+    const failed = await post(base, { name: 'Ann', counts: { bear: 1 } })
+    assert.strictEqual(failed.status, 500)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
+test('a history with thousands of words is kept whole', async () => {
+  const { server, base } = await start('profile')
+  const abc = 'abcdefghijklmnopqrstuvwxyz'
+  const counts = {}
+  for (let i = 0; i < 7000; i++) {
+    counts[
+      `m:word${abc[i % 26]}${abc[Math.floor(i / 26) % 26]}${
+        abc[Math.floor(i / 676)]
+      }`
+    ] = 1
+  }
+  try {
+    const res = await post(base, { name: 'Ann', counts })
+    assert.strictEqual(res.status, 200)
+    assert.strictEqual(Object.keys((await res.json()).counts).length, 7000)
   } finally {
     server.closeAllConnections()
     server.close()
